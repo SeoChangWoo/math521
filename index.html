@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>다섯 고개 놀이 - 수의 범위와 어림하기</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f0f8ff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            color: #333;
+        }
+
+        #game-container {
+            background-color: #ffffff;
+            padding: 30px 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+            width: 90%;
+            max-width: 600px;
+            text-align: center;
+        }
+
+        h1 {
+            color: #007bff;
+            margin-bottom: 20px;
+            font-size: 2em;
+        }
+
+        #clue-box {
+            background-color: #e9f5ff;
+            border-left: 5px solid #007bff;
+            margin: 20px 0;
+            padding: 15px;
+            min-height: 150px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-start;
+            text-align: left;
+            border-radius: 8px;
+        }
+
+        .clue {
+            margin: 5px 0;
+            font-size: 1.1em;
+            opacity: 0;
+            transform: translateY(10px);
+            animation: fadeIn 0.5s forwards;
+        }
+
+        @keyframes fadeIn {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        #input-area {
+            margin: 20px 0;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        #guess-input {
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 1em;
+            width: 60%;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+        
+        button:disabled {
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        #submit-btn {
+            background-color: #007bff;
+            color: white;
+        }
+
+        #submit-btn:hover:not(:disabled) {
+            background-color: #0056b3;
+        }
+        
+        #game-buttons {
+            margin-top: 15px;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        #next-clue-btn {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        
+        #next-clue-btn:hover:not(:disabled) {
+            background-color: #e0a800;
+        }
+
+        #new-game-btn {
+            background-color: #28a745;
+            color: white;
+        }
+
+        #new-game-btn:hover {
+            background-color: #218838;
+        }
+        
+        button:active {
+            transform: scale(0.98);
+        }
+
+        #feedback {
+            margin-top: 15px;
+            font-size: 1.2em;
+            font-weight: bold;
+            min-height: 25px;
+        }
+
+        #score-board {
+            font-size: 1.2em;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <h1>🎲 다섯 고개 놀이 🎲</h1>
+    <p>공개된 힌트의 조건을 모두 만족하는 숫자를 맞혀보세요!</p>
+
+    <div id="score-board">
+        총점: <span id="total-score">0</span>점
+    </div>
+
+    <div id="clue-box" aria-live="polite">
+        <p>아래 '새 게임 시작' 버튼을 눌러주세요.</p>
+    </div>
+
+    <div id="input-area">
+        <input type="number" id="guess-input" placeholder="정답은?" disabled>
+        <button id="submit-btn" disabled>정답 확인</button>
+    </div>
+    
+    <div id="game-buttons">
+        <button id="next-clue-btn" disabled>다음 힌트 보기</button>
+        <button id="new-game-btn">새 게임 시작</button>
+    </div>
+
+    <div id="feedback"></div>
+</div>
+
+<script>
+    const clueBox = document.getElementById('clue-box');
+    const guessInput = document.getElementById('guess-input');
+    const submitBtn = document.getElementById('submit-btn');
+    const newGameBtn = document.getElementById('new-game-btn');
+    const nextClueBtn = document.getElementById('next-clue-btn');
+    const feedback = document.getElementById('feedback');
+    const totalScoreEl = document.getElementById('total-score');
+
+    let clueStrings = [];
+    // --- (핵심 변경) 힌트의 논리 조건을 함수 형태로 저장할 배열 ---
+    let clueValidators = [];
+    let currentClueIndex = 0;
+    let totalScore = 0;
+    let gameInProgress = false;
+
+    // --- Helper Functions ---
+    const roundUp = (num, place) => Math.ceil(num / place) * place;
+    const roundDown = (num, place) => Math.floor(num / place) * place;
+    const round = (num, place) => Math.round(num / place) * place;
+
+    // --- (핵심 변경) Clue Generation: 이제 힌트 문자열과 검증 함수를 함께 생성 ---
+    function generateClues(baseNum) {
+        const strings = [];
+        const validators = [];
+
+        // 힌트 1: 올림
+        const upVal = roundUp(baseNum, 100);
+        strings.push(`1️⃣ 올림하여 백의 자리까지 나타내면 ${upVal}입니다.`);
+        validators.push((num) => roundUp(num, 100) === upVal);
+
+        // 힌트 2: 버림
+        const downVal = roundDown(baseNum, 10);
+        strings.push(`2️⃣ 버림하여 십의 자리까지 나타내면 ${downVal}입니다.`);
+        validators.push((num) => roundDown(num, 10) === downVal);
+
+        // 힌트 3: 반올림
+        const roundVal = round(baseNum, 10);
+        strings.push(`3️⃣ 반올림하여 십의 자리까지 나타내면 ${roundVal}입니다.`);
+        validators.push((num) => round(num, 10) === roundVal);
+
+        // 힌트 4: 범위
+        const rangeStart = baseNum - Math.floor(Math.random() * 5) - 1;
+        const rangeEnd = baseNum + Math.floor(Math.random() * 5) + 1;
+        strings.push(`4️⃣ 이 수는 ${rangeStart}보다 크고 ${rangeEnd}보다 작습니다.`);
+        validators.push((num) => num > rangeStart && num < rangeEnd);
+
+        // 힌트 5: 짝/홀수 또는 초과/미만
+        if (Math.random() > 0.5) {
+            const isEven = baseNum % 2 === 0;
+            strings.push(`5️⃣ 이 수는 ${isEven ? '짝수' : '홀수'}입니다.`);
+            validators.push((num) => (num % 2 === 0) === isEven);
+        } else {
+            const comparisonNum = baseNum + (Math.random() > 0.5 ? 1 : -1);
+            const isOver = baseNum > comparisonNum;
+            strings.push(`5️⃣ 이 수는 ${comparisonNum} ${isOver ? '초과' : '미만'}인 수입니다.`);
+            validators.push((num) => isOver ? num > comparisonNum : num < comparisonNum);
+        }
+        
+        return { strings, validators };
+    }
+
+    // --- Game Logic ---
+    function startGame() {
+        gameInProgress = true;
+        // 힌트를 생성하기 위한 기준 숫자를 먼저 만듭니다. (이 숫자가 유일한 정답은 아님)
+        const baseNumber = Math.floor(Math.random() * (1000 - 101) + 101);
+        
+        const generated = generateClues(baseNumber);
+        clueStrings = generated.strings;
+        clueValidators = generated.validators;
+        
+        currentClueIndex = 0;
+        
+        clueBox.innerHTML = '';
+        feedback.textContent = '';
+        guessInput.value = '';
+        guessInput.disabled = false;
+        submitBtn.disabled = false;
+        nextClueBtn.disabled = false;
+        newGameBtn.textContent = '다른 문제 풀기';
+        
+        revealNextClue();
+    }
+
+    function revealNextClue() {
+        if (currentClueIndex < clueStrings.length) {
+            const clueElement = document.createElement('p');
+            clueElement.className = 'clue';
+            clueElement.textContent = clueStrings[currentClueIndex];
+            clueBox.appendChild(clueElement);
+            currentClueIndex++;
+        }
+        if (currentClueIndex >= clueStrings.length) {
+            nextClueBtn.disabled = true;
+        }
+    }
+
+    // --- (핵심 변경) 정답 확인: 하나의 숫자가 아닌, 공개된 모든 힌트의 '조건'을 통과하는지 검사 ---
+    function checkGuess() {
+        if (!gameInProgress) return;
+
+        const userGuess = parseInt(guessInput.value);
+        if (isNaN(userGuess)) {
+            feedback.textContent = "숫자를 입력해주세요! 😥";
+            feedback.style.color = 'orange';
+            return;
+        }
+
+        // 현재까지 공개된 힌트(검증 함수)들만 가져옵니다.
+        const revealedValidators = clueValidators.slice(0, currentClueIndex);
+
+        // 모든 공개된 힌트 조건을 만족하는지 확인합니다.
+        const isCorrect = revealedValidators.every(validator => validator(userGuess));
+
+        if (isCorrect) {
+            const points = 6 - currentClueIndex;
+            totalScore += points;
+            feedback.textContent = `🎉 정답입니다! ${points}점을 획득했습니다!`;
+            feedback.style.color = 'green';
+            totalScoreEl.textContent = totalScore;
+            endRound();
+        } else {
+            feedback.textContent = "아쉽네요, 공개된 힌트들을 다시 확인해보세요! 🤔";
+            feedback.style.color = 'red';
+            guessInput.value = '';
+        }
+    }
+    
+    function endRound() {
+        gameInProgress = false;
+        guessInput.disabled = true;
+        submitBtn.disabled = true;
+        nextClueBtn.disabled = true;
+    }
+
+    // --- Event Listeners ---
+    newGameBtn.addEventListener('click', startGame);
+    nextClueBtn.addEventListener('click', revealNextClue);
+    submitBtn.addEventListener('click', checkGuess);
+    guessInput.addEventListener('keyup', (event) => {
+        if (event.key === 'Enter') {
+            checkGuess();
+        }
+    });
+
+</script>
+</body>
+</html>
